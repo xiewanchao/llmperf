@@ -21,3 +21,7 @@ dependencies = ["pydantic<2.5",
                 "tqdm",
                 "boto3",
                 "google-cloud-aiplatform"]
+
+[[tool.uv.index]]
+url = "pypi.tuna.tsinghua.edu.cn..."
+default = true

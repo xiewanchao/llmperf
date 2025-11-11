@@ -8,7 +8,8 @@ import re
 import time
 import random
 from typing import Any, Dict, List, Optional, Tuple
-
+from transformers import AutoTokenizer
+from datetime import datetime
 import pandas as pd
 import ray
 
@@ -33,6 +34,7 @@ def get_token_throughput_latencies(
     mean_output_tokens: int,
     stddev_output_tokens: int,
     additional_sampling_params: Optional[Dict[str, Any]] = None,
+    seed: int = 11111,
     num_concurrent_requests: int = 1,
     max_num_completed_requests: int = 500,
     test_timeout_s=90,
@@ -58,11 +60,11 @@ def get_token_throughput_latencies(
         (e.g. throughput, latencies, etc.)
         The individual metrics for each request.
     """
-    random.seed(11111)
+    print(f"[UC_LLMPERF] now we use seed: {seed}")
 
-    tokenizer = LlamaTokenizerFast.from_pretrained(
-        "hf-internal-testing/llama-tokenizer"
-    )
+    random.seed(seed)
+
+    tokenizer = AutoTokenizer.from_pretrained(model)
     get_token_length = lambda text: len(tokenizer.encode(text))
     
     if not additional_sampling_params:
@@ -114,6 +116,9 @@ def get_token_throughput_latencies(
             all_metrics = []
             for out in outs:
                 request_metrics, gen_text, _ = out
+                
+                print(request_metrics)
+
                 num_output_tokens = get_token_length(gen_text)
                 with completed_requests_lock:
                     if num_completed_requests < max_num_completed_requests:
@@ -151,6 +156,10 @@ def get_token_throughput_latencies(
     all_metrics = []
     for out in outs:
         request_metrics, gen_text, _ = out
+
+        print(f" ")
+
+
         num_output_tokens = get_token_length(gen_text)
         with completed_requests_lock:
             if num_completed_requests < max_num_completed_requests:
@@ -290,6 +299,7 @@ def run_token_benchmark(
     mean_output_tokens: int,
     stddev_output_tokens: int,
     additional_sampling_params: str,
+    seed: int,
     results_dir: str,
     user_metadata: Dict[str, Any],
 ):
@@ -327,10 +337,12 @@ def run_token_benchmark(
         stddev_output_tokens=stddev_output_tokens,
         num_concurrent_requests=num_concurrent_requests,
         additional_sampling_params=json.loads(additional_sampling_params),
+        seed=seed,
     )
-
+    time_str = datetime.now().strftime("%Y%m%d_%H%M")
+    results_dir = f"{results_dir}_{time_str}"
     if results_dir:
-        filename = f"{model}_{mean_input_tokens}_{mean_output_tokens}"
+        filename = f"{model}_{mean_input_tokens}_{mean_output_tokens}_{num_concurrent_requests}"
         filename = re.sub(r"[^\w\d-]+", "-", filename)
         filename = re.sub(r"-{2,}", "-", filename)
         summary_filename = f"{filename}_summary"
@@ -462,6 +474,14 @@ args.add_argument(
         "name=foo,bar=1. These will be added to the metadata field of the results. "
     ),
 )
+args.add_argument(
+    "--seed",
+    type=int,
+    default="{}",
+    help=(
+        "random seed for sampling prompts and other randomization. "
+    )
+)
 
 if __name__ == "__main__":
     env_vars = dict(os.environ)
@@ -475,17 +495,19 @@ if __name__ == "__main__":
             key, value = item.split("=")
             user_metadata[key] = value
 
+
     run_token_benchmark(
         llm_api=args.llm_api,
         model=args.model,
         test_timeout_s=args.timeout,
         max_num_completed_requests=args.max_num_completed_requests,
+        num_concurrent_requests=args.num_concurrent_requests,
         mean_input_tokens=args.mean_input_tokens,
         stddev_input_tokens=args.stddev_input_tokens,
         mean_output_tokens=args.mean_output_tokens,
         stddev_output_tokens=args.stddev_output_tokens,
-        num_concurrent_requests=args.num_concurrent_requests,
         additional_sampling_params=args.additional_sampling_params,
+        seed=args.seed,
         results_dir=args.results_dir,
         user_metadata=user_metadata,
     )

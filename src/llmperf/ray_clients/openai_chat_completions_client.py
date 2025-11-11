@@ -59,14 +59,18 @@ class OpenAIChatCompletionsClient(LLMClient):
         if not address.endswith("/"):
             address = address + "/"
         address += "chat/completions"
+        
+        req_id = None
+
         try:
             with requests.post(
                 address,
                 json=body,
                 stream=True,
-                timeout=180,
+                timeout=1800,
                 headers=headers,
             ) as response:
+                
                 if response.status_code != 200:
                     error_msg = response.text
                     error_response_code = response.status_code
@@ -79,7 +83,9 @@ class OpenAIChatCompletionsClient(LLMClient):
                     stem = "data: "
                     chunk = chunk[len(stem) :]
                     if chunk == b"[DONE]":
+                        print(f"req {req_id} now finished")
                         continue
+
                     tokens_received += 1
                     data = json.loads(chunk)
 
@@ -93,6 +99,9 @@ class OpenAIChatCompletionsClient(LLMClient):
                         if not ttft:
                             ttft = time.monotonic() - start_time
                             time_to_next_token.append(ttft)
+                            
+                            req_id = data["id"]
+                            print(f"req {data['id']} received first token: {delta['content']} at time {time.monotonic()}, which have start_time {start_time}")
                         else:
                             time_to_next_token.append(
                                 time.monotonic() - most_recent_received_token_time
